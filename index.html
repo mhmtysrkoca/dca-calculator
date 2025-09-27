@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DCA (Ortalama Maliyet) Hesaplayıcı</title>
+  <meta name="description" content="Sabit tutarla periyodik alım (DCA) simülasyonu. CSV fiyat serisi yükleyin veya yıllık beklenen getiri ile simüle edin; tablo, grafik ve CSV çıktısı alın."/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#22c55e;--muted:#94a3b8;--glass:rgba(255,255,255,0.04)}
+    *{box-sizing:border-box;font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#071029 0%, #0b1220 100%);color:#e6eef8;min-height:100vh;padding:28px}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;gap:14px;align-items:center;margin-bottom:16px}
+    h1{font-size:22px;margin:0}
+    .grid{display:grid;grid-template-columns:420px 1fr;gap:18px}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input[type=number],input[type=date],select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:var(--glass);color:inherit}
+    input[type=file]{width:100%;}
+    .row{display:flex;gap:10px}
+    .row>div{flex:1}
+    button{background:var(--accent);border:none;color:#071029;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:700}
+    .muted{color:var(--muted);font-size:13px}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{padding:8px;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px}
+    th{color:var(--muted);text-align:left}
+    td{text-align:right}
+    td:first-child,th:first-child{text-align:left}
+    .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    .kpi{background:rgba(255,255,255,0.03);padding:12px;border-radius:10px}
+    .kpi .label{font-size:12px;color:var(--muted)}
+    .kpi .value{font-size:18px;font-weight:800}
+    @media(max-width:950px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="2" y="2" width="20" height="20" rx="6" fill="#0b1220" stroke="#22c55e" stroke-width="1.2" />
+      <path d="M6 14c1.5-3 4.5-4 7-4s5.5 1 6 4" stroke="#22c55e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    <div>
+      <h1>DCA (Ortalama Maliyet) Hesaplayıcı</h1>
+      <div class="muted">Her dönem sabit tutarla alım yapın; CSV fiyat serisi yükleyin veya yıllık beklenen getiriyle simüle edin.</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2 style="margin:0 0 8px 0">Girdi</h2>
+
+      <div class="row">
+        <div>
+          <label for="method">Fiyat kaynağı</label>
+          <select id="method">
+            <option value="csv">CSV fiyat serisi (tavsiye)</option>
+            <option value="sim">Simülasyon (yıllık beklenen getiri)</option>
+          </select>
+        </div>
+        <div>
+          <label for="currency">Para birimi</label>
+          <select id="currency">
+            <option value="EUR">EUR</option>
+            <option value="USD">USD</option>
+            <option value="TRY">TRY</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Katkı tutarı (dönem başına)</label>
+        <input id="contrib" type="number" min="0" step="0.01" value="200" />
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label for="freq">Sıklık</label>
+          <select id="freq">
+            <option value="7">Haftalık</option>
+            <option value="30" selected>Aylık (yaklaşık)</option>
+            <option value="90">3 Aylık (yaklaşık)</option>
+          </select>
+        </div>
+        <div>
+          <label for="periods">Dönem sayısı</label>
+          <input id="periods" type="number" min="1" step="1" value="24" />
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label for="start">Başlangıç tarihi</label>
+          <input id="start" type="date" />
+        </div>
+        <div>
+          <label for="fee">Komisyon (%)</label>
+          <input id="fee" type="number" min="0" step="0.01" value="0" />
+        </div>
+      </div>
+
+      <div id="csvInputs" style="margin-top:12px">
+        <label for="csv">CSV yükle (sütunlar: <code>date,price</code>)</label>
+        <input id="csv" type="file" accept=".csv,text/csv" />
+        <div class="muted" style="margin-top:6px">Örnek başlık: <code>date,price</code> — Tarih biçimi: YYYY-MM-DD, fiyat ondalık ayracı: nokta. Ayırıcı virgül (",") ya da noktalı virgül (";").</div>
+      </div>
+
+      <div id="simInputs" style="margin-top:12px; display:none">
+        <div class="row">
+          <div>
+            <label for="startPrice">Başlangıç fiyatı</label>
+            <input id="startPrice" type="number" min="0" step="0.0001" value="100" />
+          </div>
+          <div>
+            <label for="expReturn">Yıllık beklenen getiri (%)</label>
+            <input id="expReturn" type="number" step="0.1" value="8" />
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;gap:8px;align-items:center">
+        <button id="run">Hesapla</button>
+        <button id="download" style="background:#0ea5a4">CSV indir</button>
+        <div style="flex:1;text-align:right" class="muted">Son hesaplama: <span id="lastRun">—</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="label">Toplam Yatırım</div><div id="k_invested" class="value">—</div></div>
+        <div class="kpi"><div class="label">Toplam Hisse</div><div id="k_shares" class="value">—</div></div>
+        <div class="kpi"><div class="label">Ortalama Maliyet</div><div id="k_avg" class="value">—</div></div>
+      </div>
+      <div style="height:12px"></div>
+      <canvas id="chart" height="280" aria-label="Portföy grafiği" role="img"></canvas>
+      <div style="max-height:280px;overflow:auto;margin-top:10px">
+        <table id="table"><thead>
+          <tr><th>Tarih</th><th>Fiyat</th><th>Katkı</th><th>Komisyon</th><th>Alınan Hisse</th><th>Toplam Hisse</th><th>Toplam Yatırım</th><th>Portföy Değeri</th></tr>
+        </thead><tbody></tbody></table>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  // ---------------- Utils -----------------
+  const byId = id => document.getElementById(id);
+  const fmtCurr = (n,c) => n.toLocaleString('tr-TR',{style:'currency',currency:c||'EUR'});
+  const fmtNum = n => Number(n).toLocaleString('tr-TR',{maximumFractionDigits:6});
+  const parseNum = (s) => { if(typeof s==='number') return s; if(!s) return NaN; const t=s.replace(/\s+/g,'').replace(/\./g,'.').replace(/,/g,'.'); return parseFloat(t); };
+
+  function parseCSV(text){
+    // Simple CSV parser supporting comma or semicolon. Expects header with date,price
+    const lines = text.trim().split(/\r?\n/).filter(Boolean);
+    if(lines.length<2) throw new Error('CSV boş.');
+    const header = lines[0].split(/[;,]/).map(h=>h.trim().toLowerCase());
+    const di = header.indexOf('date');
+    const pi = header.indexOf('price');
+    if(di===-1||pi===-1) throw new Error('Başlık satırı "date,price" içermeli.');
+    const out=[];
+    for(let i=1;i<lines.length;i++){
+      const parts = lines[i].split(/[;,]/).map(x=>x.trim());
+      if(parts.length<Math.max(di,pi)+1) continue;
+      const d = new Date(parts[di]);
+      const p = parseNum(parts[pi]);
+      if(!isFinite(d.getTime()) || !isFinite(p)) continue;
+      out.push({date:d, price:p});
+    }
+    out.sort((a,b)=>a.date-b.date);
+    return out;
+  }
+
+  function genSimSeries(startPrice, annualReturnPct, startDate, stepDays, periods){
+    const r = (annualReturnPct/100);
+    const daily = Math.pow(1+r, 1/365) - 1;
+    const arr=[]; let price=startPrice; let t=new Date(startDate);
+    for(let i=0;i<periods*stepDays;i++){
+      if(i%stepDays===0){ arr.push({date:new Date(t), price}); }
+      price *= (1+daily);
+      t.setDate(t.getDate()+1);
+    }
+    return arr;
+  }
+
+  function buildSchedule(series, startDate, stepDays, periods){
+    // Returns purchase dates aligned to series (on or after target date)
+    const dates=[]; let t=new Date(startDate);
+    for(let i=0;i<periods;i++){ dates.push(new Date(t)); t.setDate(t.getDate()+stepDays); }
+    const result=[]; let j=0;
+    for(const d of dates){
+      while(j<series.length && series[j].date<d) j++;
+      if(j>=series.length) break; // no more prices
+      result.push({date: series[j].date, price: series[j].price});
+    }
+    return result;
+  }
+
+  function runDCA({series, contrib, feePct, startDate, stepDays, periods, currency}){
+    const sched = buildSchedule(series, startDate, stepDays, periods);
+    const rows=[]; let totalInvested=0, totalShares=0; let lastPrice = sched.length? sched[sched.length-1].price : (series.length?series[series.length-1].price:0);
+    for(const {date,price} of sched){
+      const fee = contrib * (feePct/100);
+      const net = Math.max(contrib - fee, 0);
+      const shares = net/price;
+      totalShares += shares;
+      totalInvested += contrib; // katkının brütünü sayıyoruz (komisyon dahil harcama)
+      const portfolio = totalShares * price;
+      rows.push({date, price, contrib, fee, shares, totalShares, totalInvested, portfolio});
+    }
+    const avgCost = totalShares>0 ? totalInvested/totalShares : 0;
+    return {rows, totalInvested, totalShares, avgCost, lastPrice};
+  }
+
+  // ---------------- UI Behavior -----------------
+  const methodSel = byId('method');
+  const csvInputs = byId('csvInputs');
+  const simInputs = byId('simInputs');
+  methodSel.addEventListener('change',()=>{
+    const m = methodSel.value;
+    csvInputs.style.display = (m==='csv') ? '' : 'none';
+    simInputs.style.display = (m==='sim') ? '' : 'none';
+  });
+
+  // default start date = today
+  (function(){ const today = new Date(); const iso = today.toISOString().slice(0,10); byId('start').value = iso; })();
+
+  const chartCtx = document.getElementById('chart').getContext('2d');
+  let chart = new Chart(chartCtx, {type:'line',data:{labels:[],datasets:[
+    {label:'Portföy Değeri', data:[], borderWidth:2, fill:true, tension:0.25},
+    {label:'Kümülatif Yatırım', data:[], borderDash:[6,4], borderWidth:2, fill:false, tension:0.25},
+    {label:'Fiyat', data:[], yAxisID:'y1', borderWidth:1, fill:false, tension:0.2}
+  ]}, options:{plugins:{legend:{labels:{color:'#e6eef8'}}}, scales:{y:{ticks:{color:'#e6eef8'}}, y1:{position:'right', grid:{display:false}, ticks:{color:'#94a3b8'}}}}});
+
+  function updateKPIs({totalInvested,totalShares,avgCost}, cur){
+    byId('k_invested').textContent = fmtCurr(totalInvested, cur);
+    byId('k_shares').textContent = fmtNum(totalShares);
+    byId('k_avg').textContent = totalShares>0 ? fmtCurr(avgCost, cur) : '—';
+  }
+
+  function fillTable(rows, cur){
+    const tb = document.querySelector('#table tbody');
+    tb.innerHTML='';
+    for(const r of rows){
+      const tr = document.createElement('tr');
+      const d = r.date.toISOString().slice(0,10);
+      tr.innerHTML = `<td>${d}</td><td style="text-align:right">${fmtCurr(r.price, cur)}</td><td>${fmtCurr(r.contrib, cur)}</td><td>${fmtCurr(r.fee, cur)}</td><td>${fmtNum(r.shares)}</td><td>${fmtNum(r.totalShares)}</td><td>${fmtCurr(r.totalInvested, cur)}</td><td>${fmtCurr(r.portfolio, cur)}</td>`;
+      tb.appendChild(tr);
+    }
+  }
+
+  function prepareCSV(rows){
+    const head = ['date','price','contribution','fee','shares','total_shares','total_invested','portfolio'];
+    const body = rows.map(r=>[
+      r.date.toISOString().slice(0,10),
+      r.price.toFixed(6),
+      r.contrib.toFixed(2),
+      r.fee.toFixed(2),
+      r.shares.toFixed(8),
+      r.totalShares.toFixed(8),
+      r.totalInvested.toFixed(2),
+      r.portfolio.toFixed(2)
+    ].join(','));
+    return [head.join(','), ...body].join('\n');
+  }
+
+  async function readCSVFile(file){
+    const text = await file.text();
+    return parseCSV(text);
+  }
+
+  byId('run').addEventListener('click', async ()=>{
+    try{
+      const currency = byId('currency').value;
+      const contrib = parseFloat(byId('contrib').value)||0;
+      const stepDays = parseInt(byId('freq').value); // 7,30,90
+      const periods = parseInt(byId('periods').value)||1;
+      const feePct = parseFloat(byId('fee').value)||0;
+      const start = new Date(byId('start').value || new Date());
+
+      let series = [];
+      if(methodSel.value==='csv'){
+        const file = byId('csv').files[0];
+        if(!file){ alert('Lütfen CSV fiyat serisi yükleyin (date,price).'); return; }
+        series = await readCSVFile(file);
+        if(!series.length){ alert('CSV okunamadı / boş.'); return; }
+      } else {
+        const sp = parseFloat(byId('startPrice').value)||0;
+        const er = parseFloat(byId('expReturn').value)||0;
+        series = genSimSeries(sp, er, start, stepDays, periods);
+      }
+
+      const {rows,totalInvested,totalShares,avgCost} = runDCA({series, contrib, feePct, startDate:start, stepDays, periods, currency});
+      updateKPIs({totalInvested,totalShares,avgCost}, currency);
+      fillTable(rows, currency);
+
+      // Chart labels and data
+      const labels = rows.map(r=>r.date.toISOString().slice(0,10));
+      const portfolio = rows.map(r=>Number(r.portfolio.toFixed(2)));
+      const invested = rows.map(r=>Number(r.totalInvested.toFixed(2)));
+
+      // Build a simple aligned price array (purchase dates only)
+      const priceOnBuy = rows.map(r=>Number(r.price.toFixed(4)));
+
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = portfolio;
+      chart.data.datasets[1].data = invested;
+      chart.data.datasets[2].data = priceOnBuy;
+      chart.update();
+
+      window._DCA_CSV = prepareCSV(rows);
+      byId('lastRun').textContent = new Date().toLocaleString('tr-TR');
+    }catch(e){
+      console.error(e);
+      alert('Hata: ' + (e.message||e));
+    }
+  });
+
+  byId('download').addEventListener('click', ()=>{
+    if(!window._DCA_CSV){ alert('Önce Hesapla butonuna basın.'); return; }
+    const blob = new Blob([window._DCA_CSV],{type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'dca_schedule.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+
+  // initial mode
+  methodSel.dispatchEvent(new Event('change'));
+</script>
+</body>
+</html>
